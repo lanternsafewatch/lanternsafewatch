@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+        (function () {
+            var hour = new Date().getHours();
+            var isNight = hour >= 20 || hour < 7;
+            document.documentElement.classList.add(isNight ? "theme-night" : "theme-day");
+        })();
+    </script>
+    <title>Lantern — Lighting up your streets</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="sky" aria-hidden="true">
+        <div class="sky-sun"></div>
+        <div class="sky-cloud sky-cloud-1"></div>
+        <div class="sky-cloud sky-cloud-2"></div>
+        <div class="spotlight-beam"></div>
+        <div class="spotlight-glow"></div>
+        <div class="spotlight-symbol">
+            <svg viewBox="0 0 64 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M32 4 L44 18 H20 Z" fill="currentColor" opacity="0.9"/>
+                <rect x="18" y="18" width="28" height="36" rx="3" fill="currentColor"/>
+                <rect x="22" y="22" width="20" height="24" rx="2" fill="#0a0a0f" opacity="0.6"/>
+                <ellipse cx="32" cy="36" rx="8" ry="10" fill="#f5c842" opacity="0.85"/>
+                <rect x="26" y="54" width="12" height="6" rx="1" fill="currentColor"/>
+                <rect x="28" y="60" width="8" height="14" rx="2" fill="currentColor"/>
+            </svg>
+        </div>
+    </div>
+
+    <div class="page">
+        <header class="header">
+            <div class="header-inner">
+                <div class="logo">
+                    <span class="logo-icon">
+                        <svg viewBox="0 0 40 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M20 2 L28 12 H12 Z" fill="#f5c842"/>
+                            <rect x="10" y="12" width="20" height="24" rx="2" fill="#f5c842"/>
+                            <ellipse cx="20" cy="22" rx="6" ry="7" fill="#fff8dc" opacity="0.9"/>
+                            <rect x="16" y="36" width="8" height="4" rx="1" fill="#f5c842"/>
+                            <rect x="17" y="40" width="6" height="8" rx="1" fill="#f5c842"/>
+                        </svg>
+                    </span>
+                    <div>
+                        <h1>Lantern</h1>
+                        <p class="slogan">Lighting up your streets</p>
+                        <span id="time-theme-badge" class="time-theme-badge" aria-live="polite"></span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="main">
+            <section class="location-panel card">
+                <h2>Your Location</h2>
+                <p class="hint">Set where you are so we can show nearby reports and tag your submissions.</p>
+
+                <div class="location-actions">
+                    <button type="button" id="btn-geolocate" class="btn btn-primary">
+                        Use My Current Location
+                    </button>
+                    <span class="divider">or search</span>
+                </div>
+
+                <div class="search-row">
+                    <input type="text" id="location-search" placeholder="City, neighborhood, or address…" autocomplete="off">
+                    <button type="button" id="btn-search" class="btn btn-secondary">Search</button>
+                </div>
+
+                <div id="selected-location" class="selected-location hidden">
+                    <span class="pin">📍</span>
+                    <span id="location-label">—</span>
+                </div>
+
+                <div id="map" class="map"></div>
+                <div class="map-legend" aria-label="Incident map legend">
+                    <span class="map-legend-title">Map Legend</span>
+                    <div id="map-legend-items" class="map-legend-items"></div>
+                </div>
+            </section>
+
+            <div class="content-grid">
+                <section class="report-panel card">
+                    <h2>Report an Incident</h2>
+                    <p class="hint">Share what happened so neighbors stay informed. All reports are anonymous.</p>
+
+                    <form id="report-form">
+                        <div class="form-group">
+                            <label for="crime-type">Type of incident</label>
+                            <select id="crime-type" required>
+                                <option value="">Select a type…</option>
+                                <option value="Theft">Theft / Pickpocketing</option>
+                                <option value="Vandalism">Vandalism / Graffiti</option>
+                                <option value="Harassment">Harassment</option>
+                                <option value="Vehicle">Vehicle break-in</option>
+                                <option value="Package">Package theft</option>
+                                <option value="Trespassing">House / Trespassing</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="description">What happened?</label>
+                            <textarea id="description" rows="4" required
+                                placeholder="Describe the incident — what you saw, where exactly, any details that might help others…"></textarea>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="incident-date-trigger">Date</label>
+                                <div id="date-picker" class="date-picker">
+                                    <input type="hidden" id="incident-date" name="incident_date">
+                                    <button type="button" id="incident-date-trigger" class="date-picker-field"
+                                        aria-expanded="false" aria-haspopup="dialog">
+                                        <span id="incident-date-display" class="date-picker-text">Select a date</span>
+                                        <svg class="date-picker-icon" viewBox="0 0 24 24" fill="none"
+                                            stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                            <rect x="3" y="4" width="18" height="18" rx="2"/>
+                                            <line x1="3" y1="10" x2="21" y2="10"/>
+                                            <line x1="8" y1="2" x2="8" y2="6"/>
+                                            <line x1="16" y1="2" x2="16" y2="6"/>
+                                        </svg>
+                                    </button>
+                                    <div id="incident-date-calendar" class="date-picker-popup hidden" role="dialog"
+                                        aria-label="Choose incident date">
+                                        <div class="cal-header">
+                                            <button type="button" class="cal-nav cal-prev" aria-label="Previous month">‹</button>
+                                            <span id="cal-month-year" class="cal-month-year"></span>
+                                            <button type="button" class="cal-nav cal-next" aria-label="Next month">›</button>
+                                        </div>
+                                        <div class="cal-weekdays" aria-hidden="true">
+                                            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span>
+                                            <span>Th</span><span>Fr</span><span>Sa</span>
+                                        </div>
+                                        <div id="cal-days" class="cal-days"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="incident-time-trigger">Time</label>
+                                <div id="time-picker" class="time-picker">
+                                    <input type="hidden" id="incident-time" name="incident_time">
+                                    <button type="button" id="incident-time-trigger" class="time-picker-field"
+                                        aria-expanded="false" aria-haspopup="dialog">
+                                        <span id="incident-time-display" class="time-picker-text">Select a time</span>
+                                        <svg class="time-picker-icon" viewBox="0 0 24 24" fill="none"
+                                            stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                            <circle cx="12" cy="12" r="10"/>
+                                            <polyline points="12 6 12 12 16 14"/>
+                                        </svg>
+                                    </button>
+                                    <div id="incident-time-clock" class="time-picker-popup hidden" role="dialog"
+                                        aria-label="Choose incident time">
+                                        <div class="digital-clock">
+                                            <div class="digital-clock-face" aria-live="polite">
+                                                <span id="clock-hour" class="clock-digit">12</span>
+                                                <span class="clock-colon" aria-hidden="true">:</span>
+                                                <span id="clock-minute" class="clock-digit">00</span>
+                                                <span id="clock-ampm" class="clock-period">PM</span>
+                                            </div>
+                                        </div>
+                                        <div class="clock-controls">
+                                            <div class="clock-control">
+                                                <span class="clock-control-label">Hour</span>
+                                                <button type="button" class="clock-step" data-step="hour" data-dir="1" aria-label="Increase hour">▲</button>
+                                                <button type="button" class="clock-step" data-step="hour" data-dir="-1" aria-label="Decrease hour">▼</button>
+                                            </div>
+                                            <div class="clock-control">
+                                                <span class="clock-control-label">Minute</span>
+                                                <button type="button" class="clock-step" data-step="minute" data-dir="1" aria-label="Increase minute">▲</button>
+                                                <button type="button" class="clock-step" data-step="minute" data-dir="-1" aria-label="Decrease minute">▼</button>
+                                            </div>
+                                            <div class="clock-control clock-ampm-control">
+                                                <span class="clock-control-label">Period</span>
+                                                <button type="button" class="clock-ampm-btn" data-ampm="AM">AM</button>
+                                                <button type="button" class="clock-ampm-btn active" data-ampm="PM">PM</button>
+                                            </div>
+                                        </div>
+                                        <div class="clock-actions">
+                                            <button type="button" id="clock-now-btn" class="clock-now-btn btn btn-secondary">Now</button>
+                                            <button type="button" id="clock-confirm-btn" class="clock-confirm-btn btn btn-primary">Set Time</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="report-location">Incident location</label>
+                            <input type="text" id="report-location" required
+                                placeholder="Street, intersection, or landmark where it happened">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="media-upload">Photos or videos (optional)</label>
+                            <p class="field-hint">If you captured the incident or suspect on camera, you can attach up to 5 files.</p>
+                            <div class="upload-zone" id="upload-zone">
+                                <input type="file" id="media-upload" name="media" multiple
+                                    accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime">
+                                <div class="upload-zone-content">
+                                    <span class="upload-icon">📷</span>
+                                    <p class="upload-label">Drag &amp; drop files here, or <span class="upload-link">browse</span></p>
+                                    <p class="upload-limits">Images up to 10 MB · Videos up to 50 MB</p>
+                                </div>
+                            </div>
+                            <div id="media-preview" class="media-preview hidden"></div>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary btn-full" id="btn-submit">
+                            Submit Report
+                        </button>
+                    </form>
+                    <div id="form-message" class="form-message hidden"></div>
+                </section>
+
+                <section class="reports-panel card">
+                    <div class="reports-header">
+                        <h2>Recent Reports</h2>
+                        <button type="button" id="btn-refresh" class="btn btn-ghost" title="Refresh">↻</button>
+                    </div>
+                    <p class="hint" id="reports-filter-hint">Showing reports near your location.</p>
+                    <div id="share-message" class="share-message hidden" role="status" aria-live="polite"></div>
+                    <div id="reports-list" class="reports-list">
+                        <p class="empty-state">Set your location to see nearby reports.</p>
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <footer class="footer">
+            <p>Community-powered safety. Reports are anonymous and for awareness only — always contact local authorities for emergencies.</p>
+            <p class="footer-credit">© 2026 Justin Villalta. All Rights Reserved. · Lantern</p>
+        </footer>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

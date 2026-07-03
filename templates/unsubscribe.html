@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unsubscribed — Lantern</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="page" style="min-height: 100vh; justify-content: center;">
+        <main class="main" style="max-width: 520px;">
+            <section class="card" style="text-align: center;">
+                <h2>Email Alerts</h2>
+                <p style="margin: 1rem 0 1.5rem;">{{ message }}</p>
+                <a href="{{ url_for('index') }}" class="btn btn-primary">Back to Lantern</a>
+            </section>
+        </main>
+    </div>
+</body>
+</html>
