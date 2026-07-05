@@ -22,6 +22,17 @@
     const filterFeedbackStatus = document.getElementById("filter-feedback-status");
 
     let searchTimer = null;
+    let cachedReports = [];
+    let editingReportId = null;
+
+    const CRIME_TYPES = [
+        "Theft",
+        "Vandalism",
+        "Vehicle break-in",
+        "Stolen package",
+        "Trespassing",
+        "Other",
+    ];
 
     function showMessage(el, text, type) {
         if (!el) return;
@@ -185,29 +196,26 @@
         });
     }
 
-    function renderMedia(media) {
-        if (!media || !media.length) {
-            return "";
+    function renderMediaRefs(report) {
+        const refs = [];
+        if (report.has_photo_reference) {
+            refs.push('<span class="media-ref-badge">📷 Photo reference on file</span>');
         }
-        const items = media.map((item) => {
-            const label = item.type === "video" ? "Video" : "Photo";
-            if (item.type === "video") {
-                return `
-                    <a class="admin-media-item" href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
-                        <video src="${escapeHtml(item.url)}" muted preload="metadata"></video>
-                        <span>${label}</span>
-                    </a>`;
-            }
-            return `
-                <a class="admin-media-item" href="${escapeHtml(item.url)}" target="_blank" rel="noopener">
-                    <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.filename || label)}">
-                    <span>${label}</span>
-                </a>`;
-        }).join("");
-        return `<div class="admin-media-grid">${items}</div>`;
+        if (report.has_video_reference) {
+            refs.push('<span class="media-ref-badge">🎬 Video reference on file</span>');
+        }
+        if (!refs.length) return "";
+        return `<div class="media-refs">${refs.join("")}</div>`;
     }
 
-    function renderReportCard(report) {
+    function renderCrimeTypeOptions(selected) {
+        return CRIME_TYPES.map((type) => {
+            const isSelected = type === selected ? " selected" : "";
+            return `<option value="${escapeHtml(type)}"${isSelected}>${escapeHtml(type)}</option>`;
+        }).join("");
+    }
+
+    function renderReportView(report) {
         const status = report.status || "active";
         const statusClass = status === "hidden" ? "status-hidden" : "status-active";
         const note = report.moderation_note
@@ -237,14 +245,91 @@
                     ${report.postal_code ? `<span>Postal: ${escapeHtml(report.postal_code)}</span>` : ""}
                     <span>Submitted ${escapeHtml(report.created_at || "")}</span>
                 </p>
-                ${renderMedia(report.media)}
+                ${renderMediaRefs(report)}
                 ${note}
                 ${moderated}
                 <div class="admin-report-actions">
+                    <button type="button" class="btn btn-primary btn-edit-report" data-id="${report.id}">Edit</button>
                     ${hideBtn}
                     <button type="button" class="btn btn-danger btn-delete" data-id="${report.id}">Delete permanently</button>
                 </div>
             </article>`;
+    }
+
+    function renderReportEdit(report) {
+        const status = report.status || "active";
+        const statusClass = status === "hidden" ? "status-hidden" : "status-active";
+
+        return `
+            <article class="admin-report-card admin-report-card-editing ${statusClass}" data-report-id="${report.id}">
+                <div class="admin-report-head">
+                    <div>
+                        <span class="type-badge">Editing</span>
+                        <span class="admin-status-pill">${escapeHtml(status)}</span>
+                    </div>
+                    <span class="admin-report-id">#${report.id}</span>
+                </div>
+                <form class="admin-report-edit-form" data-id="${report.id}">
+                    <div class="admin-edit-grid">
+                        <label class="admin-edit-field">
+                            <span>Incident type</span>
+                            <select name="crime_type" required>
+                                ${renderCrimeTypeOptions(report.crime_type)}
+                            </select>
+                        </label>
+                        <label class="admin-edit-field">
+                            <span>Date</span>
+                            <input type="date" name="incident_date" value="${escapeHtml(report.incident_date || "")}" required>
+                        </label>
+                        <label class="admin-edit-field">
+                            <span>Time</span>
+                            <input type="time" name="incident_time" value="${escapeHtml(report.incident_time || "")}" required>
+                        </label>
+                        <label class="admin-edit-field admin-edit-field-wide">
+                            <span>Location</span>
+                            <input type="text" name="location_name" value="${escapeHtml(report.location_name || "")}" required>
+                        </label>
+                        <label class="admin-edit-field">
+                            <span>Postal code</span>
+                            <input type="text" name="postal_code" value="${escapeHtml(report.postal_code || "")}"
+                                placeholder="Optional">
+                        </label>
+                        <label class="admin-edit-field admin-edit-field-wide">
+                            <span>Description</span>
+                            <textarea name="description" rows="4" required>${escapeHtml(report.description || "")}</textarea>
+                        </label>
+                    </div>
+                    <div class="admin-edit-refs">
+                        <label class="media-ref-check">
+                            <input type="checkbox" name="has_photo_reference" ${report.has_photo_reference ? "checked" : ""}>
+                            <span>Photo reference on file</span>
+                        </label>
+                        <label class="media-ref-check">
+                            <input type="checkbox" name="has_video_reference" ${report.has_video_reference ? "checked" : ""}>
+                            <span>Video reference on file</span>
+                        </label>
+                    </div>
+                    <div class="admin-report-actions">
+                        <button type="submit" class="btn btn-primary btn-save-report" data-id="${report.id}">Save changes</button>
+                        <button type="button" class="btn btn-secondary btn-cancel-edit" data-id="${report.id}">Cancel</button>
+                    </div>
+                </form>
+            </article>`;
+    }
+
+    function renderReportCard(report) {
+        if (editingReportId === report.id) {
+            return renderReportEdit(report);
+        }
+        return renderReportView(report);
+    }
+
+    function renderReportsList() {
+        if (!cachedReports.length) {
+            reportsList.innerHTML = '<p class="empty-state">No reports match your filters.</p>';
+            return;
+        }
+        reportsList.innerHTML = cachedReports.map(renderReportCard).join("");
     }
 
     async function loadReports() {
@@ -265,11 +350,12 @@
         try {
             const data = await api(`/api/admin/reports?${params.toString()}`);
             const reports = data.reports || [];
+            cachedReports = reports;
 
             if (!reports.length) {
                 reportsList.innerHTML = '<p class="empty-state">No reports match your filters.</p>';
             } else {
-                reportsList.innerHTML = reports.map(renderReportCard).join("");
+                renderReportsList();
             }
 
             if (listMeta) {
@@ -285,15 +371,33 @@
         }
     }
 
-    async function moderateReport(id, status, note) {
-        await api(`/api/admin/reports/${id}`, {
+    async function updateReport(id, payload) {
+        return api(`/api/admin/reports/${id}`, {
             method: "PATCH",
-            body: JSON.stringify({ status, note }),
+            body: JSON.stringify(payload),
         });
+    }
+
+    async function moderateReport(id, status, note) {
+        await updateReport(id, { status, note });
     }
 
     async function deleteReport(id) {
         await api(`/api/admin/reports/${id}`, { method: "DELETE" });
+    }
+
+    function collectReportEditPayload(form) {
+        const formData = new FormData(form);
+        return {
+            crime_type: String(formData.get("crime_type") || "").trim(),
+            location_name: String(formData.get("location_name") || "").trim(),
+            description: String(formData.get("description") || "").trim(),
+            incident_date: String(formData.get("incident_date") || "").trim(),
+            incident_time: String(formData.get("incident_time") || "").trim(),
+            postal_code: String(formData.get("postal_code") || "").trim(),
+            has_photo_reference: form.querySelector('[name="has_photo_reference"]')?.checked || false,
+            has_video_reference: form.querySelector('[name="has_video_reference"]')?.checked || false,
+        };
     }
 
     if (loginForm) {
@@ -402,9 +506,57 @@
     }
 
     if (reportsList) {
+        reportsList.addEventListener("submit", async (event) => {
+            const form = event.target.closest(".admin-report-edit-form");
+            if (!form) return;
+            event.preventDefault();
+
+            const id = form.dataset.id;
+            const saveBtn = form.querySelector(".btn-save-report");
+            const originalText = saveBtn?.textContent;
+            if (saveBtn) {
+                saveBtn.textContent = "Saving…";
+                saveBtn.disabled = true;
+            }
+
+            try {
+                const updated = await updateReport(id, collectReportEditPayload(form));
+                editingReportId = null;
+                cachedReports = cachedReports.map((report) =>
+                    report.id == id ? updated : report
+                );
+                renderReportsList();
+                showMessage(listMessage, "Report updated.", "success");
+            } catch (err) {
+                showMessage(listMessage, err.message, "error");
+            } finally {
+                if (saveBtn) {
+                    saveBtn.textContent = originalText;
+                    saveBtn.disabled = false;
+                }
+            }
+        });
+
         reportsList.addEventListener("click", async (event) => {
+            const editBtn = event.target.closest(".btn-edit-report");
+            const cancelBtn = event.target.closest(".btn-cancel-edit");
             const moderateBtn = event.target.closest(".btn-moderate");
             const deleteBtn = event.target.closest(".btn-delete");
+
+            if (editBtn) {
+                editingReportId = Number.parseInt(editBtn.dataset.id, 10);
+                renderReportsList();
+                const card = reportsList.querySelector(`[data-report-id="${editingReportId}"]`);
+                card?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                card?.querySelector('input[name="location_name"]')?.focus();
+                return;
+            }
+
+            if (cancelBtn) {
+                editingReportId = null;
+                renderReportsList();
+                return;
+            }
 
             if (moderateBtn) {
                 const id = moderateBtn.dataset.id;
@@ -434,13 +586,16 @@
             if (deleteBtn) {
                 const id = deleteBtn.dataset.id;
                 const confirmed = window.confirm(
-                    "Permanently delete this report and all uploaded media? This cannot be undone."
+                    "Permanently delete this report? This cannot be undone."
                 );
                 if (!confirmed) return;
 
                 deleteBtn.disabled = true;
                 try {
                     await deleteReport(id);
+                    if (editingReportId == id) {
+                        editingReportId = null;
+                    }
                     showMessage(listMessage, "Report deleted.", "success");
                     await Promise.all([loadStats(), loadReports()]);
                 } catch (err) {

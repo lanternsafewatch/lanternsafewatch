@@ -13,28 +13,20 @@ from urllib import request as urlrequest
 
 from functools import wraps
 
-from flask import Flask, jsonify, make_response, render_template, request, send_from_directory, session, url_for
-from werkzeug.utils import secure_filename
+from flask import Flask, jsonify, make_response, render_template, request, session, url_for
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("LANTERN_SECRET_KEY") or os.urandom(32).hex()
 ADMIN_USERNAME = os.environ.get("LANTERN_ADMIN_USERNAME", "admin").strip()
 ADMIN_PASSWORD = os.environ.get("LANTERN_ADMIN_PASSWORD", "Metallica@$69").strip()
 REPORT_STATUSES = {"active", "hidden"}
+CRIME_TYPES = {"Theft", "Vandalism", "Vehicle break-in", "Stolen package", "Trespassing", "Other"}
 MESSAGE_STATUSES = {"open", "resolved"}
 MAX_FEEDBACK_MESSAGE_LEN = 2000
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 POSTAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s\-]{2,10}$")
 BASE_DIR = Path(__file__).parent
 DB_PATH = BASE_DIR / "reports.db"
-UPLOAD_DIR = BASE_DIR / "uploads"
-
-ALLOWED_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
-ALLOWED_VIDEO_EXT = {".mp4", ".webm", ".mov"}
-ALLOWED_EXT = ALLOWED_IMAGE_EXT | ALLOWED_VIDEO_EXT
-MAX_IMAGE_BYTES = 10 * 1024 * 1024
-MAX_VIDEO_BYTES = 50 * 1024 * 1024
-MAX_FILES_PER_REPORT = 5
 
 
 def get_db():
@@ -66,7 +58,7 @@ SAMPLE_REPORTS = [
         "location_name": "West 14th St, Chelsea",
         "latitude": 40.7411,
         "longitude": -74.0048,
-        "crime_type": "Vehicle",
+        "crime_type": "Vehicle break-in",
         "description": "Car window smashed and items taken from the back seat.",
         "incident_date": "2026-06-21",
         "incident_time": "23:45",
@@ -75,7 +67,7 @@ SAMPLE_REPORTS = [
         "location_name": "Brooklyn Heights Promenade",
         "latitude": 40.6964,
         "longitude": -73.9973,
-        "crime_type": "Package",
+        "crime_type": "Stolen package",
         "description": "Porch pirate grabbed a delivery box minutes after drop-off.",
         "incident_date": "2026-06-23",
         "incident_time": "14:10",
@@ -93,8 +85,8 @@ SAMPLE_REPORTS = [
         "location_name": "Union Square, Manhattan",
         "latitude": 40.7359,
         "longitude": -73.9911,
-        "crime_type": "Harassment",
-        "description": "Verbal harassment reported near the subway entrance.",
+        "crime_type": "Other",
+        "description": "Verbal incident reported near the subway entrance.",
         "incident_date": "2026-06-24",
         "incident_time": "17:05",
     },
@@ -120,7 +112,7 @@ SAMPLE_REPORTS = [
         "location_name": "Williamsburg, Brooklyn",
         "latitude": 40.7081,
         "longitude": -73.9571,
-        "crime_type": "Package",
+        "crime_type": "Stolen package",
         "description": "Two packages missing from an apartment building lobby.",
         "incident_date": "2026-06-16",
         "incident_time": "11:55",
@@ -138,7 +130,6 @@ SAMPLE_REPORTS = [
 
 
 def init_db():
-    UPLOAD_DIR.mkdir(exist_ok=True)
     with get_db() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS reports (
@@ -151,17 +142,6 @@ def init_db():
                 incident_date TEXT NOT NULL,
                 incident_time TEXT NOT NULL,
                 created_at TEXT NOT NULL
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS report_media (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                report_id INTEGER NOT NULL,
-                stored_filename TEXT NOT NULL,
-                original_filename TEXT NOT NULL,
-                media_type TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (report_id) REFERENCES reports(id) ON DELETE CASCADE
             )
         """)
         conn.execute("""
@@ -193,6 +173,9 @@ def init_db():
             )
         """)
         _ensure_reports_columns(conn)
+        _migrate_legacy_media(conn)
+        _migrate_vehicle_crime_type(conn)
+        _migrate_package_crime_type(conn)
         _seed_sample_reports(conn)
         conn.commit()
 
@@ -226,6 +209,62 @@ def _ensure_reports_columns(conn):
         conn.execute("ALTER TABLE reports ADD COLUMN moderation_note TEXT")
     if "moderated_at" not in columns:
         conn.execute("ALTER TABLE reports ADD COLUMN moderated_at TEXT")
+    if "has_photo_reference" not in columns:
+        conn.execute(
+            "ALTER TABLE reports ADD COLUMN has_photo_reference INTEGER NOT NULL DEFAULT 0"
+        )
+    if "has_video_reference" not in columns:
+        conn.execute(
+            "ALTER TABLE reports ADD COLUMN has_video_reference INTEGER NOT NULL DEFAULT 0"
+        )
+
+
+def _parse_bool(value):
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("true", "1", "yes", "on")
+
+
+def _migrate_vehicle_crime_type(conn):
+    conn.execute(
+        "UPDATE reports SET crime_type = 'Vehicle break-in' WHERE crime_type = 'Vehicle'"
+    )
+
+
+def _migrate_package_crime_type(conn):
+    conn.execute(
+        """
+        UPDATE reports
+        SET crime_type = 'Stolen package'
+        WHERE crime_type IN ('Package', 'Package theft', 'Package stolen')
+        """
+    )
+
+
+def _migrate_legacy_media(conn):
+    table = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='report_media'"
+    ).fetchone()
+    if not table:
+        return
+
+    rows = conn.execute(
+        "SELECT report_id, media_type FROM report_media"
+    ).fetchall()
+    for row in rows:
+        if row["media_type"] == "image":
+            conn.execute(
+                "UPDATE reports SET has_photo_reference = 1 WHERE id = ?",
+                (row["report_id"],),
+            )
+        elif row["media_type"] == "video":
+            conn.execute(
+                "UPDATE reports SET has_video_reference = 1 WHERE id = ?",
+                (row["report_id"],),
+            )
+    conn.execute("DROP TABLE report_media")
 
 
 def _seed_sample_reports(conn):
@@ -267,41 +306,6 @@ def _seed_sample_reports(conn):
         )
 
 
-def _media_type(ext):
-    if ext in ALLOWED_IMAGE_EXT:
-        return "image"
-    if ext in ALLOWED_VIDEO_EXT:
-        return "video"
-    return None
-
-
-def _save_upload(file):
-    if not file or not file.filename:
-        return None
-
-    original = secure_filename(file.filename)
-    ext = Path(original).suffix.lower()
-    media_type = _media_type(ext)
-    if not media_type:
-        raise ValueError(f"Unsupported file type: {ext or 'unknown'}")
-
-    file.seek(0, 2)
-    size = file.tell()
-    file.seek(0)
-    max_size = MAX_VIDEO_BYTES if media_type == "video" else MAX_IMAGE_BYTES
-    if size > max_size:
-        limit_mb = max_size // (1024 * 1024)
-        raise ValueError(f"File too large (max {limit_mb} MB): {original}")
-
-    stored = f"{uuid.uuid4().hex}{ext}"
-    file.save(UPLOAD_DIR / stored)
-    return {
-        "stored_filename": stored,
-        "original_filename": original,
-        "media_type": media_type,
-    }
-
-
 def _admin_configured():
     return bool(ADMIN_USERNAME and ADMIN_PASSWORD)
 
@@ -330,6 +334,8 @@ def _row_to_report(row):
     report = dict(row)
     if not report.get("status"):
         report["status"] = "active"
+    report["has_photo_reference"] = bool(report.get("has_photo_reference"))
+    report["has_video_reference"] = bool(report.get("has_video_reference"))
     return report
 
 
@@ -361,44 +367,6 @@ def _attach_report_summary(conn, feedback_items):
         rid = item.get("report_id")
         item["report"] = by_id.get(rid)
     return feedback_items
-
-
-def _delete_report_files(conn, report_id):
-    rows = conn.execute(
-        "SELECT stored_filename FROM report_media WHERE report_id = ?",
-        (report_id,),
-    ).fetchall()
-    for row in rows:
-        (UPLOAD_DIR / row["stored_filename"]).unlink(missing_ok=True)
-
-
-def _attach_media(conn, reports):
-    if not reports:
-        return reports
-
-    ids = [r["id"] for r in reports]
-    placeholders = ",".join("?" * len(ids))
-    rows = conn.execute(
-        f"""
-        SELECT report_id, stored_filename, original_filename, media_type
-        FROM report_media
-        WHERE report_id IN ({placeholders})
-        ORDER BY id
-        """,
-        ids,
-    ).fetchall()
-
-    media_by_report = {rid: [] for rid in ids}
-    for row in rows:
-        media_by_report[row["report_id"]].append({
-            "url": f"/uploads/{row['stored_filename']}",
-            "filename": row["original_filename"],
-            "type": row["media_type"],
-        })
-
-    for report in reports:
-        report["media"] = media_by_report.get(report["id"], [])
-    return reports
 
 
 @app.route("/")
@@ -451,47 +419,20 @@ def list_reports():
             and _haversine_km(lat, lng, r["latitude"], r["longitude"]) <= radius_km
         ]
 
-    with get_db() as conn:
-        _attach_media(conn, reports)
-
     return jsonify(reports)
-
-
-@app.route("/uploads/<path:filename>")
-def serve_upload(filename):
-    safe_name = secure_filename(filename)
-    if safe_name != filename:
-        return jsonify({"error": "Invalid filename"}), 400
-    return send_from_directory(UPLOAD_DIR, safe_name)
 
 
 @app.route("/api/reports", methods=["POST"])
 def create_report():
-    if request.is_json:
-        data = request.get_json() or {}
-        files = []
-    else:
-        data = request.form
-        files = request.files.getlist("media")
+    data = request.get_json() if request.is_json else request.form
 
     required = ["location_name", "crime_type", "description", "incident_date", "incident_time"]
     missing = [f for f in required if not str(data.get(f, "")).strip()]
     if missing:
         return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
 
-    if len(files) > MAX_FILES_PER_REPORT:
-        return jsonify({"error": f"Maximum {MAX_FILES_PER_REPORT} files per report"}), 400
-
-    saved_media = []
-    try:
-        for file in files:
-            saved = _save_upload(file)
-            if saved:
-                saved_media.append(saved)
-    except ValueError as exc:
-        for item in saved_media:
-            (UPLOAD_DIR / item["stored_filename"]).unlink(missing_ok=True)
-        return jsonify({"error": str(exc)}), 400
+    has_photo_reference = _parse_bool(data.get("has_photo_reference"))
+    has_video_reference = _parse_bool(data.get("has_video_reference"))
 
     lat = data.get("latitude")
     lng = data.get("longitude")
@@ -514,8 +455,9 @@ def create_report():
             """
             INSERT INTO reports
                 (location_name, latitude, longitude, crime_type, description,
-                 incident_date, incident_time, created_at, postal_code)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 incident_date, incident_time, created_at, postal_code,
+                 has_photo_reference, has_video_reference)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 location_name,
@@ -527,29 +469,14 @@ def create_report():
                 str(data["incident_time"]).strip(),
                 datetime.utcnow().isoformat(),
                 postal_code,
+                int(has_photo_reference),
+                int(has_video_reference),
             ),
         )
         report_id = cursor.lastrowid
-        now = datetime.utcnow().isoformat()
-        for item in saved_media:
-            conn.execute(
-                """
-                INSERT INTO report_media
-                    (report_id, stored_filename, original_filename, media_type, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (
-                    report_id,
-                    item["stored_filename"],
-                    item["original_filename"],
-                    item["media_type"],
-                    now,
-                ),
-            )
         conn.commit()
         row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
         report = _row_to_report(row)
-        _attach_media(conn, [report])
 
     _notify_area_subscribers(report)
     return jsonify(report), 201
@@ -721,7 +648,6 @@ def admin_list_reports():
             [*params, limit, offset],
         ).fetchall()
         reports = [_row_to_report(row) for row in rows]
-        _attach_media(conn, reports)
 
     return jsonify({
         "reports": reports,
@@ -733,31 +659,122 @@ def admin_list_reports():
 
 @app.route("/api/admin/reports/<int:report_id>", methods=["PATCH"])
 @admin_required
-def admin_moderate_report(report_id):
+def admin_update_report(report_id):
     data = request.get_json() or {}
-    status = str(data.get("status", "")).strip().lower()
-    note = str(data.get("note", "")).strip() or None
-
-    if status not in REPORT_STATUSES:
-        return jsonify({"error": "Status must be 'active' or 'hidden'."}), 400
+    updates = {}
+    errors = []
 
     with get_db() as conn:
-        row = conn.execute("SELECT id FROM reports WHERE id = ?", (report_id,)).fetchone()
+        row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
         if not row:
             return jsonify({"error": "Report not found."}), 404
+        current = _row_to_report(row)
 
+        if "status" in data:
+            status = str(data.get("status", "")).strip().lower()
+            if status not in REPORT_STATUSES:
+                errors.append("Status must be 'active' or 'hidden'.")
+            else:
+                updates["status"] = status
+                updates["moderated_at"] = datetime.utcnow().isoformat()
+                if "note" in data:
+                    updates["moderation_note"] = str(data.get("note", "")).strip() or None
+        elif "note" in data:
+            updates["moderation_note"] = str(data.get("note", "")).strip() or None
+
+        if "location_name" in data:
+            location_name = str(data["location_name"]).strip()
+            if not location_name:
+                errors.append("Location cannot be empty.")
+            else:
+                updates["location_name"] = location_name
+
+        if "crime_type" in data:
+            crime_type = str(data["crime_type"]).strip()
+            if crime_type not in CRIME_TYPES:
+                errors.append("Invalid incident type.")
+            else:
+                updates["crime_type"] = crime_type
+
+        if "description" in data:
+            description = str(data["description"]).strip()
+            if not description:
+                errors.append("Description cannot be empty.")
+            else:
+                updates["description"] = description
+
+        if "incident_date" in data:
+            incident_date = str(data["incident_date"]).strip()
+            if not incident_date:
+                errors.append("Date cannot be empty.")
+            else:
+                updates["incident_date"] = incident_date
+
+        if "incident_time" in data:
+            incident_time = str(data["incident_time"]).strip()
+            if not incident_time:
+                errors.append("Time cannot be empty.")
+            else:
+                updates["incident_time"] = incident_time
+
+        if "has_photo_reference" in data:
+            updates["has_photo_reference"] = int(_parse_bool(data["has_photo_reference"]))
+
+        if "has_video_reference" in data:
+            updates["has_video_reference"] = int(_parse_bool(data["has_video_reference"]))
+
+        if "postal_code" in data:
+            submitted_postal = str(data["postal_code"]).strip()
+            if submitted_postal and not _is_valid_postal_code(submitted_postal):
+                errors.append("Invalid postal code.")
+            else:
+                updates["postal_code"] = (
+                    _normalize_postal_code(submitted_postal) if submitted_postal else None
+                )
+
+        if "latitude" in data or "longitude" in data:
+            try:
+                lat = (
+                    float(data["latitude"])
+                    if data.get("latitude") not in (None, "")
+                    else current.get("latitude")
+                )
+                lng = (
+                    float(data["longitude"])
+                    if data.get("longitude") not in (None, "")
+                    else current.get("longitude")
+                )
+            except (TypeError, ValueError):
+                errors.append("Invalid map coordinates.")
+            else:
+                updates["latitude"] = lat
+                updates["longitude"] = lng
+
+        if errors:
+            return jsonify({"error": " ".join(errors)}), 400
+
+        if not updates:
+            return jsonify({"error": "No fields to update."}), 400
+
+        if (
+            ("location_name" in updates or "latitude" in updates or "longitude" in updates)
+            and "postal_code" not in updates
+        ):
+            lat = updates.get("latitude", current.get("latitude"))
+            lng = updates.get("longitude", current.get("longitude"))
+            loc = updates.get("location_name", current.get("location_name"))
+            resolved_postal = _resolve_postal_code(lat, lng, loc)
+            if resolved_postal:
+                updates["postal_code"] = resolved_postal
+
+        set_clause = ", ".join(f"{key} = ?" for key in updates)
         conn.execute(
-            """
-            UPDATE reports
-            SET status = ?, moderation_note = ?, moderated_at = ?
-            WHERE id = ?
-            """,
-            (status, note, datetime.utcnow().isoformat(), report_id),
+            f"UPDATE reports SET {set_clause} WHERE id = ?",
+            [*updates.values(), report_id],
         )
         conn.commit()
         updated = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
         report = _row_to_report(updated)
-        _attach_media(conn, [report])
 
     return jsonify(report)
 
@@ -770,8 +787,6 @@ def admin_delete_report(report_id):
         if not row:
             return jsonify({"error": "Report not found."}), 404
 
-        _delete_report_files(conn, report_id)
-        conn.execute("DELETE FROM report_media WHERE report_id = ?", (report_id,))
         conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
         conn.commit()
 

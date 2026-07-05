@@ -2,34 +2,24 @@
     const DEFAULT_CENTER = [40.7128, -74.006];
     const DEFAULT_ZOOM = 12;
 
-    const MAX_FILES = 5;
-    const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-    const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
-    const ALLOWED_TYPES = new Set([
-        "image/jpeg", "image/png", "image/gif", "image/webp",
-        "video/mp4", "video/webm", "video/quicktime",
-    ]);
-
     const CRIME_PIN_SVGS = {
         Theft: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 10H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/><circle cx="12" cy="13" r="1.5" fill="currentColor" stroke="none"/></svg>`,
         Vandalism: `<svg class="spray-can-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="spray-mist"><circle class="spray-particle" cx="3.3" cy="7.9" r="0.38" fill="#ff9ec4" stroke="none"/><circle class="spray-particle" cx="2.6" cy="7.3" r="0.35" fill="#7ee8ff" stroke="none"/><circle class="spray-particle" cx="2.6" cy="8.5" r="0.35" fill="#ffd166" stroke="none"/><circle class="spray-particle" cx="1.9" cy="6.7" r="0.34" fill="#c9ff7e" stroke="none"/><circle class="spray-particle" cx="1.9" cy="7.9" r="0.36" fill="#ff9ec4" stroke="none"/><circle class="spray-particle" cx="1.9" cy="9.1" r="0.34" fill="#7ee8ff" stroke="none"/><circle class="spray-particle" cx="1.2" cy="6.1" r="0.32" fill="#ffd166" stroke="none"/><circle class="spray-particle" cx="1.2" cy="7.1" r="0.33" fill="#c9ff7e" stroke="none"/><circle class="spray-particle" cx="1.2" cy="8.7" r="0.33" fill="#ff9ec4" stroke="none"/><circle class="spray-particle" cx="1.2" cy="9.7" r="0.32" fill="#7ee8ff" stroke="none"/><circle class="spray-particle" cx="0.5" cy="5.6" r="0.3" fill="#c9ff7e" stroke="none"/><circle class="spray-particle" cx="0.5" cy="6.6" r="0.3" fill="#ff9ec4" stroke="none"/><circle class="spray-particle" cx="0.5" cy="7.6" r="0.32" fill="#ffd166" stroke="none"/><circle class="spray-particle" cx="0.5" cy="8.6" r="0.3" fill="#7ee8ff" stroke="none"/><circle class="spray-particle" cx="0.5" cy="9.6" r="0.3" fill="#c9ff7e" stroke="none"/><circle class="spray-particle" cx="0.5" cy="10.2" r="0.28" fill="#ff9ec4" stroke="none"/></g><rect x="5.2" y="6.8" width="5.8" height="2.2" rx="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="7.9" r="1" fill="currentColor" stroke="none"/><rect x="11" y="7" width="7.5" height="12.5" rx="2" fill="currentColor" stroke="none"/><rect x="12" y="3.5" width="5.5" height="3.5" rx="1.2" fill="currentColor" stroke="none"/><circle cx="14.8" cy="4.8" r="0.9" fill="#ffd6de" stroke="none"/></svg>`,
-        Harassment: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><path d="M6 20v-1a6 6 0 0 1 12 0v1"/><path d="M12 11v2"/><path d="M12 16h.01" stroke-width="3"/></svg>`,
-        Vehicle: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16l-1.5 5H5.5L4 12z"/><path d="M5 12l2-4h10l2 4"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg>`,
-        Package: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4v8l-8 4-8-4V8z"/><path d="M12 4v16"/><path d="M4 8l8 4 8-4"/></svg>`,
+        "Vehicle break-in": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16l-1.5 5H5.5L4 12z"/><path d="M5 12l2-4h10l2 4"/><circle cx="7.5" cy="17" r="1.5"/><circle cx="16.5" cy="17" r="1.5"/></svg>`,
+        "Stolen package": `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4v8l-8 4-8-4V8z"/><path d="M12 4v16"/><path d="M4 8l8 4 8-4"/></svg>`,
         Trespassing: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10l8-6 8 6v10"/><path d="M10 20v-6h4v6"/><rect x="9" y="12" width="6" height="4" rx="0.5"/></svg>`,
         Other: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><path d="M8 20v-1a4 4 0 0 1 8 0v1"/><path d="M9 14h6"/><path d="M10 11h4"/></svg>`,
     };
 
     const LANTERN_INSTAGRAM_URL = "https://www.instagram.com/lantern";
 
-    const CRIME_LEGEND_ORDER = ["Theft", "Trespassing", "Vehicle", "Package", "Vandalism", "Harassment", "Other"];
+    const CRIME_LEGEND_ORDER = ["Theft", "Trespassing", "Vehicle break-in", "Stolen package", "Vandalism", "Other"];
 
     const CRIME_LABELS = {
         Theft: "Theft",
         Vandalism: "Vandalism",
-        Harassment: "Harassment",
-        Vehicle: "Car",
-        Package: "Package",
+        "Vehicle break-in": "Vehicle break-in",
+        "Stolen package": "Stolen package",
         Trespassing: "House",
         Other: "Other",
     };
@@ -37,19 +27,17 @@
     const CRIME_LEGEND_LABELS = {
         Theft: "Theft",
         Trespassing: "Trespassing",
-        Vehicle: "Vehicle",
-        Package: "Package",
+        "Vehicle break-in": "Vehicle break-in",
+        "Stolen package": "Stolen package",
         Vandalism: "Vandalism",
-        Harassment: "Harassment",
         Other: "Other",
     };
 
     const CRIME_FULL_LABELS = {
         Theft: "Theft / Pickpocketing",
         Vandalism: "Vandalism / Graffiti",
-        Harassment: "Harassment",
-        Vehicle: "Vehicle break-in",
-        Package: "Package theft",
+        "Vehicle break-in": "Vehicle break-in",
+        "Stolen package": "Stolen package",
         Trespassing: "Trespassing",
         Other: "Other",
     };
@@ -63,8 +51,6 @@
     let userLng = null;
     let userLocationName = "";
     let userPostalCode = null;
-    let selectedFiles = [];
-    let mediaPreviewUrls = [];
     let loadedReports = [];
     let reportsPostalFilter = "";
     let pendingShareReportId = getSharedReportId();
@@ -96,10 +82,8 @@
         clockMinute: document.getElementById("clock-minute"),
         clockAmpm: document.getElementById("clock-ampm"),
         reportLocation: document.getElementById("report-location"),
-        mediaUpload: document.getElementById("media-upload"),
-        uploadZone: document.getElementById("upload-zone"),
-        mediaPreview: document.getElementById("media-preview"),
-        mediaPreviewWrap: document.getElementById("media-preview-wrap"),
+        hasPhotoRef: document.getElementById("has-photo-ref"),
+        hasVideoRef: document.getElementById("has-video-ref"),
         formMessage: document.getElementById("form-message"),
         reportsList: document.getElementById("reports-list"),
         reportsHint: document.getElementById("reports-filter-hint"),
@@ -170,13 +154,25 @@
     }
 
     function normalizeCrimeType(crimeType) {
+        if (crimeType === "Vehicle") return "Vehicle break-in";
+        if (crimeType === "Package" || crimeType === "Package theft" || crimeType === "Package stolen") {
+            return "Stolen package";
+        }
         return CRIME_PIN_SVGS[crimeType] ? crimeType : "Other";
+    }
+
+    function getCrimeMarkerSlug(crimeType) {
+        const type = normalizeCrimeType(crimeType);
+        if (type === "Vehicle break-in") return "vehicle";
+        if (type === "Stolen package") return "package";
+        return type.toLowerCase();
     }
 
     function buildCrimeMarkerHtml(crimeType) {
         const type = normalizeCrimeType(crimeType);
         const svg = CRIME_PIN_SVGS[type];
-        return `<div class="crime-marker crime-marker-${type.toLowerCase()}"><div class="crime-marker-icon">${svg}</div><div class="crime-marker-point"></div></div>`;
+        const slug = getCrimeMarkerSlug(type);
+        return `<div class="crime-marker crime-marker-${slug}"><div class="crime-marker-icon">${svg}</div><div class="crime-marker-point"></div></div>`;
     }
 
     function renderMapLegend() {
@@ -272,10 +268,12 @@
         const loc = escapeHtml(report.location_name);
         const date = formatDate(report.incident_date);
         const time = formatTime(report.incident_time);
+        const refs = renderMediaRefs(report);
         return `
             <div class="crime-popup">
                 <strong class="crime-popup-type">${escapeHtml(label)}</strong>
                 <p class="crime-popup-desc">${desc}</p>
+                ${refs}
                 <div class="crime-popup-meta">
                     <span>📍 ${loc}</span>
                     <span>📅 ${date} · ${time}</span>
@@ -674,129 +672,17 @@
         return copied;
     }
 
-    function isVideoFile(file) {
-        return file.type.startsWith("video/");
-    }
-
-    function validateFile(file) {
-        if (!ALLOWED_TYPES.has(file.type)) {
-            return "Unsupported file type. Use JPG, PNG, GIF, WebP, MP4, WebM, or MOV.";
+    function renderMediaRefs(report) {
+        const refs = [];
+        if (report.has_photo_reference) {
+            refs.push('<span class="media-ref-badge">📷 Photo reference on file</span>');
         }
-        const maxSize = isVideoFile(file) ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-        if (file.size > maxSize) {
-            const limit = maxSize / (1024 * 1024);
-            return `File too large (max ${limit} MB): ${file.name}`;
+        if (report.has_video_reference) {
+            refs.push('<span class="media-ref-badge">🎬 Video reference on file</span>');
         }
-        return null;
+        if (!refs.length) return "";
+        return `<div class="media-refs">${refs.join("")}</div>`;
     }
-
-    function addFiles(fileList) {
-        const incoming = Array.from(fileList);
-        if (!incoming.length) return;
-
-        for (const file of incoming) {
-            if (selectedFiles.length >= MAX_FILES) {
-                showMessage(`Maximum ${MAX_FILES} files per report.`, "error");
-                break;
-            }
-            const error = validateFile(file);
-            if (error) {
-                showMessage(error, "error");
-                continue;
-            }
-            if (selectedFiles.some((f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) {
-                continue;
-            }
-            selectedFiles.push(file);
-        }
-        renderMediaPreview();
-    }
-
-    function removeFile(index) {
-        selectedFiles.splice(index, 1);
-        renderMediaPreview();
-    }
-
-    function revokeMediaPreviewUrls() {
-        mediaPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
-        mediaPreviewUrls = [];
-    }
-
-    function setMediaPreviewVisible(visible) {
-        if (els.mediaPreviewWrap) {
-            els.mediaPreviewWrap.classList.toggle("hidden", !visible);
-        } else if (els.mediaPreview) {
-            els.mediaPreview.classList.toggle("hidden", !visible);
-        }
-    }
-
-    function renderMediaPreview() {
-        revokeMediaPreviewUrls();
-
-        if (!selectedFiles.length) {
-            if (els.mediaPreview) els.mediaPreview.innerHTML = "";
-            setMediaPreviewVisible(false);
-            return;
-        }
-
-        setMediaPreviewVisible(true);
-        els.mediaPreview.innerHTML = selectedFiles.map((file, index) => {
-            const url = URL.createObjectURL(file);
-            mediaPreviewUrls.push(url);
-            const isVideo = isVideoFile(file);
-            const mediaTag = isVideo
-                ? `<video src="${url}" muted preload="metadata" playsinline aria-label="${escapeHtml(file.name)}"></video>`
-                : `<img src="${url}" alt="${escapeHtml(file.name)}" loading="lazy">`;
-            return `
-                <div class="media-preview-item${isVideo ? " is-video" : " is-image"}">
-                    ${mediaTag}
-                    <span class="media-type-tag">${isVideo ? "Video" : "Photo"}</span>
-                    <span class="media-badge" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
-                    <button type="button" class="remove-media" data-index="${index}" aria-label="Remove ${escapeHtml(file.name)}">×</button>
-                </div>
-            `;
-        }).join("");
-
-        els.mediaPreview.querySelectorAll(".remove-media").forEach((btn) => {
-            btn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                removeFile(parseInt(btn.dataset.index, 10));
-            });
-        });
-
-        els.mediaPreview.querySelectorAll("video").forEach((video) => {
-            const showFrame = () => {
-                if (video.readyState >= 1) {
-                    video.currentTime = Math.min(0.5, video.duration || 0.5);
-                }
-            };
-            video.addEventListener("loadedmetadata", showFrame);
-            video.addEventListener("loadeddata", showFrame);
-        });
-    }
-
-    els.mediaUpload.addEventListener("change", () => {
-        addFiles(els.mediaUpload.files);
-        els.mediaUpload.value = "";
-    });
-
-    ["dragenter", "dragover"].forEach((eventName) => {
-        els.uploadZone.addEventListener(eventName, (e) => {
-            e.preventDefault();
-            els.uploadZone.classList.add("dragover");
-        });
-    });
-
-    ["dragleave", "drop"].forEach((eventName) => {
-        els.uploadZone.addEventListener(eventName, (e) => {
-            e.preventDefault();
-            els.uploadZone.classList.remove("dragover");
-        });
-    });
-
-    els.uploadZone.addEventListener("drop", (e) => {
-        addFiles(e.dataTransfer.files);
-    });
 
     function formatDate(dateStr) {
         const d = new Date(dateStr + "T00:00:00");
@@ -822,10 +708,10 @@
         els.reportsList.innerHTML = reports.map((r) => `
             <article class="report-card" data-report-id="${r.id}">
                 <div class="report-card-top">
-                    <span class="type-badge">${escapeHtml(r.crime_type)}</span>
+                    <span class="type-badge">${escapeHtml(CRIME_LABELS[r.crime_type] || r.crime_type)}</span>
                 </div>
                 <p class="description">${escapeHtml(r.description)}</p>
-                ${renderReportMedia(r.media)}
+                ${renderMediaRefs(r)}
                 <div class="meta">
                     <span>📍 ${escapeHtml(r.location_name)}</span>
                     <span>📅 ${formatDate(r.incident_date)}</span>
@@ -862,21 +748,6 @@
                 </div>
             </article>
         `).join("");
-    }
-
-    function renderReportMedia(media) {
-        if (!media || !media.length) return "";
-        const items = media.map((item) => {
-            if (item.type === "video") {
-                return `<a href="${escapeHtml(item.url)}" class="report-media-item" target="_blank" rel="noopener">
-                    <video src="${escapeHtml(item.url)}" muted preload="metadata"></video>
-                </a>`;
-            }
-            return `<a href="${escapeHtml(item.url)}" class="report-media-item" target="_blank" rel="noopener">
-                <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.filename)}" loading="lazy">
-            </a>`;
-        }).join("");
-        return `<div class="report-media">${items}</div>`;
     }
 
     function escapeHtml(str) {
@@ -1101,7 +972,8 @@
         if (reportPostal) {
             formData.append("postal_code", reportPostal);
         }
-        selectedFiles.forEach((file) => formData.append("media", file));
+        formData.append("has_photo_reference", els.hasPhotoRef?.checked ? "true" : "false");
+        formData.append("has_video_reference", els.hasVideoRef?.checked ? "true" : "false");
 
         const btn = document.getElementById("btn-submit");
         btn.textContent = "Submitting…";
@@ -1121,8 +993,6 @@
 
             showMessage("Report submitted. Thank you for helping your community.", "success");
             els.form.reset();
-            selectedFiles = [];
-            renderMediaPreview();
             loadReports();
         } catch {
             showMessage("Network error. Please try again.", "error");

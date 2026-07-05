@@ -141,9 +141,8 @@
                                 <option value="">Select a type…</option>
                                 <option value="Theft">Theft / Pickpocketing</option>
                                 <option value="Vandalism">Vandalism / Graffiti</option>
-                                <option value="Harassment">Harassment</option>
-                                <option value="Vehicle">Vehicle break-in</option>
-                                <option value="Package">Package theft</option>
+                                <option value="Vehicle break-in">Vehicle break-in</option>
+                                <option value="Stolen package">Stolen package</option>
                                 <option value="Trespassing">House / Trespassing</option>
                                 <option value="Other">Other</option>
                             </select>
@@ -242,20 +241,17 @@
                         </div>
 
                         <div class="form-group">
-                            <label for="media-upload">Photos or videos (optional)</label>
-                            <p class="field-hint">If you captured the incident or suspect on camera, you can attach up to 5 files.</p>
-                            <div class="upload-zone" id="upload-zone">
-                                <input type="file" id="media-upload" name="media" multiple
-                                    accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime">
-                                <div class="upload-zone-content">
-                                    <span class="upload-icon">📷</span>
-                                    <p class="upload-label">Drag &amp; drop files here, or <span class="upload-link">browse</span></p>
-                                    <p class="upload-limits">Images up to 10 MB · Videos up to 50 MB</p>
-                                </div>
-                            </div>
-                            <div id="media-preview-wrap" class="media-preview-wrap hidden">
-                                <p class="media-preview-label">Attached files</p>
-                                <div id="media-preview" class="media-preview"></div>
+                            <label>Evidence references (optional)</label>
+                            <p class="field-hint">Check below if you have photo or video evidence related to this incident. Files are not uploaded to this site — this only indicates that reference material exists.</p>
+                            <div class="media-ref-checkboxes">
+                                <label class="media-ref-check">
+                                    <input type="checkbox" id="has-photo-ref" name="has_photo_reference">
+                                    <span>Photo reference on file</span>
+                                </label>
+                                <label class="media-ref-check">
+                                    <input type="checkbox" id="has-video-ref" name="has_video_reference">
+                                    <span>Video reference on file</span>
+                                </label>
                             </div>
                         </div>
 
