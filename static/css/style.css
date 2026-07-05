@@ -419,6 +419,11 @@ html.theme-day .card {
     margin-bottom: 1rem;
 }
 
+#btn-geolocate {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
 .divider {
     color: var(--text-muted);
     font-size: 0.85rem;

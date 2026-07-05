@@ -322,13 +322,23 @@
         }
     }
 
-    function tryGetCurrentPosition(options) {
-        return new Promise((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, options);
-        });
+    function getGeoErrorMessage(error) {
+        if (!error) {
+            return "Could not get your location. Try searching instead.";
+        }
+        if (error.code === 1) {
+            return "Location permission denied. Allow location access for this site in your browser settings, then try again.";
+        }
+        if (error.code === 2) {
+            return "Location unavailable. Check that location services are turned on, then try again.";
+        }
+        if (error.code === 3 || error.message === "Location timed out") {
+            return "Location timed out. Try again or search for your area instead.";
+        }
+        return "Could not get your location. Try searching instead.";
     }
 
-    async function getAccuratePosition(onProgress) {
+    function getAccuratePosition(onProgress) {
         clearGeoWatch();
 
         let best = null;
@@ -336,45 +346,19 @@
         let settled = false;
         let maxTimer = null;
 
-        const finish = (position) => {
-            if (settled) return position;
-            settled = true;
-            clearGeoWatch();
-            if (maxTimer) clearTimeout(maxTimer);
-            return position;
-        };
-
-        const considerPosition = (position) => {
-            const accuracy = position.coords.accuracy;
-            if (!best || accuracy < best.coords.accuracy) {
-                best = position;
-            }
-            onProgress?.(position, best);
-
-            const elapsed = Date.now() - startedAt;
-            const bestAccuracy = best.coords.accuracy;
-            if (bestAccuracy <= GEO_TARGET_ACCURACY_M && elapsed >= GEO_MIN_WAIT_MS) {
-                return finish(best);
-            }
-            if (bestAccuracy <= GEO_GOOD_ENOUGH_ACCURACY_M && elapsed >= GEO_GOOD_ENOUGH_WAIT_MS) {
-                return finish(best);
-            }
-            return null;
-        };
-
-        try {
-            const initial = await tryGetCurrentPosition(GEO_FAST_OPTIONS);
-            const done = considerPosition(initial);
-            if (done) return done;
-        } catch {
-            // Fall through to high-accuracy watch.
-        }
-
         return new Promise((resolve, reject) => {
+            const finish = (position) => {
+                if (settled) return;
+                settled = true;
+                clearGeoWatch();
+                if (maxTimer) clearTimeout(maxTimer);
+                resolve(position);
+            };
+
             const fail = (error) => {
                 if (settled) return;
                 if (best && Date.now() - startedAt >= GEO_MIN_WAIT_MS) {
-                    resolve(finish(best));
+                    finish(best);
                     return;
                 }
                 settled = true;
@@ -383,19 +367,44 @@
                 reject(error);
             };
 
+            const considerPosition = (position) => {
+                const accuracy = position.coords.accuracy;
+                if (!best || accuracy < best.coords.accuracy) {
+                    best = position;
+                }
+                onProgress?.(position, best);
+
+                const elapsed = Date.now() - startedAt;
+                const bestAccuracy = best.coords.accuracy;
+                if (bestAccuracy <= GEO_TARGET_ACCURACY_M && elapsed >= GEO_MIN_WAIT_MS) {
+                    finish(best);
+                    return true;
+                }
+                if (bestAccuracy <= GEO_GOOD_ENOUGH_ACCURACY_M && elapsed >= GEO_GOOD_ENOUGH_WAIT_MS) {
+                    finish(best);
+                    return true;
+                }
+                return false;
+            };
+
             maxTimer = setTimeout(() => {
                 if (best) {
-                    resolve(finish(best));
+                    finish(best);
                     return;
                 }
-                fail(new Error("Location timed out"));
+                fail({ code: 3, message: "Location timed out" });
             }, GEO_MAX_WAIT_MS);
 
+            // Chrome on Android requires geolocation calls in the same user gesture.
+            // Start both APIs synchronously here instead of after async/await.
+            navigator.geolocation.getCurrentPosition(
+                (position) => { considerPosition(position); },
+                () => {},
+                GEO_FAST_OPTIONS
+            );
+
             geoWatchId = navigator.geolocation.watchPosition(
-                (position) => {
-                    const done = considerPosition(position);
-                    if (done) resolve(done);
-                },
+                (position) => { considerPosition(position); },
                 fail,
                 GEO_REFINE_OPTIONS
             );
@@ -721,51 +730,61 @@
         updateUserAccuracyCircle(latitude, longitude, accuracy);
     }, 250);
 
-    els.geolocate.addEventListener("click", async () => {
+    function resetGeolocateButton() {
+        els.geolocate.textContent = "Close To Me";
+        els.geolocate.disabled = false;
+    }
+
+    function startGeolocate() {
         if (!navigator.geolocation) {
             showMessage("Geolocation is not supported by your browser.", "error");
             return;
         }
+        if (!window.isSecureContext) {
+            showMessage("Location requires a secure connection (HTTPS).", "error");
+            return;
+        }
+        if (els.geolocate.disabled) return;
 
         clearGeoWatch();
         els.geolocate.textContent = "Locating…";
         els.geolocate.disabled = true;
 
-        try {
-            const position = await getAccuratePosition((current) => {
-                const { latitude, longitude, accuracy } = current.coords;
-                els.geolocate.textContent = accuracy > GEO_TARGET_ACCURACY_M
-                    ? "Refining…"
-                    : "Locating…";
-                updateGeoProgress(latitude, longitude, accuracy);
+        getAccuratePosition((current) => {
+            const { latitude, longitude, accuracy } = current.coords;
+            els.geolocate.textContent = accuracy > GEO_TARGET_ACCURACY_M
+                ? "Refining…"
+                : "Locating…";
+            updateGeoProgress(latitude, longitude, accuracy);
+        })
+            .then((position) => {
+                const { latitude, longitude, accuracy } = position.coords;
+                resetGeolocateButton();
+
+                setUserMarker(latitude, longitude, zoomForGeoAccuracy(accuracy));
+                updateUserAccuracyCircle(latitude, longitude, accuracy);
+
+                void setLocation(latitude, longitude, null, {
+                    zoom: zoomForGeoAccuracy(accuracy),
+                    showAccuracyRing: accuracy > 12,
+                    accuracyMeters: accuracy,
+                });
+
+                if (accuracy > 25) {
+                    showMessage(
+                        `Location found (about ±${Math.round(accuracy)} m). Tap the map to fine-tune if it looks off.`,
+                        "success"
+                    );
+                }
+            })
+            .catch((error) => {
+                showMessage(getGeoErrorMessage(error), "error");
+                clearUserAccuracyCircle();
+                resetGeolocateButton();
             });
+    }
 
-            const { latitude, longitude, accuracy } = position.coords;
-            els.geolocate.textContent = "Close To Me";
-            els.geolocate.disabled = false;
-
-            setUserMarker(latitude, longitude, zoomForGeoAccuracy(accuracy));
-            updateUserAccuracyCircle(latitude, longitude, accuracy);
-
-            void setLocation(latitude, longitude, null, {
-                zoom: zoomForGeoAccuracy(accuracy),
-                showAccuracyRing: accuracy > 12,
-                accuracyMeters: accuracy,
-            });
-
-            if (accuracy > 25) {
-                showMessage(
-                    `Location found (about ±${Math.round(accuracy)} m). Tap the map to fine-tune if it looks off.`,
-                    "success"
-                );
-            }
-        } catch {
-            showMessage("Could not get your location. Try searching instead.", "error");
-            clearUserAccuracyCircle();
-            els.geolocate.textContent = "Close To Me";
-            els.geolocate.disabled = false;
-        }
-    });
+    els.geolocate.addEventListener("click", startGeolocate);
 
     els.search.addEventListener("click", async () => {
         const query = els.searchInput.value.trim();
