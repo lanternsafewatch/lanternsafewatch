@@ -683,7 +683,7 @@
             showMessage("Could not get your location. Try searching instead.", "error");
             clearUserAccuracyCircle();
         } finally {
-            els.geolocate.textContent = "Use My Current Location";
+            els.geolocate.textContent = "Close to my current location";
             els.geolocate.disabled = false;
         }
     });
