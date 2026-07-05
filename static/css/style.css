@@ -412,21 +412,42 @@ html.theme-day .card {
 }
 
 .location-actions {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    flex-wrap: wrap;
-    margin-bottom: 1rem;
+    margin-bottom: 0;
 }
 
-#btn-geolocate {
+.location-geolocate-btn {
+    display: block;
+    width: 100%;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
 }
 
-.divider {
+.location-divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    margin: 0.75rem 0 1rem;
     color: var(--text-muted);
     font-size: 0.85rem;
+    line-height: 1.4;
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+}
+
+.location-divider::before,
+.location-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+    max-width: 5rem;
+}
+
+.location-divider span {
+    flex-shrink: 0;
+    padding: 0 0.15rem;
 }
 
 .search-row {

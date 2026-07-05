@@ -44,6 +44,7 @@
     };
 
     const HOTSPOT_GRID_DEG = 0.009;
+    const GEOLOCATE_LABEL = "Use My Current Location";
     const GEO_TARGET_ACCURACY_M = 25;
     const GEO_GOOD_ENOUGH_ACCURACY_M = 60;
     const GEO_MIN_WAIT_MS = 400;
@@ -731,7 +732,7 @@
     }, 250);
 
     function resetGeolocateButton() {
-        els.geolocate.textContent = "Close To Me";
+        els.geolocate.textContent = GEOLOCATE_LABEL;
         els.geolocate.disabled = false;
     }
 
