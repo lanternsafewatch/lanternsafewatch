@@ -43,12 +43,19 @@
     };
 
     const HOTSPOT_GRID_DEG = 0.009;
-    const GEO_TARGET_ACCURACY_M = 18;
-    const GEO_MIN_WAIT_MS = 2500;
-    const GEO_MAX_WAIT_MS = 28000;
-    const GEO_OPTIONS = {
+    const GEO_TARGET_ACCURACY_M = 25;
+    const GEO_GOOD_ENOUGH_ACCURACY_M = 60;
+    const GEO_MIN_WAIT_MS = 400;
+    const GEO_GOOD_ENOUGH_WAIT_MS = 1500;
+    const GEO_MAX_WAIT_MS = 12000;
+    const GEO_FAST_OPTIONS = {
+        enableHighAccuracy: false,
+        maximumAge: 30000,
+        timeout: 5000,
+    };
+    const GEO_REFINE_OPTIONS = {
         enableHighAccuracy: true,
-        maximumAge: 0,
+        maximumAge: 5000,
         timeout: GEO_MAX_WAIT_MS,
     };
 
@@ -249,8 +256,16 @@
 
     function updateUserAccuracyCircle(lat, lng, accuracyMeters) {
         if (!map || !Number.isFinite(accuracyMeters)) return;
-        clearUserAccuracyCircle();
-        if (accuracyMeters <= 12) return;
+        if (accuracyMeters <= 12) {
+            clearUserAccuracyCircle();
+            return;
+        }
+
+        if (userAccuracyCircle) {
+            userAccuracyCircle.setLatLng([lat, lng]);
+            userAccuracyCircle.setRadius(accuracyMeters);
+            return;
+        }
 
         userAccuracyCircle = L.circle([lat, lng], {
             radius: accuracyMeters,
@@ -262,13 +277,41 @@
         }).addTo(map);
     }
 
-    function setUserMarker(lat, lng, zoomLevel) {
+    function throttle(fn, waitMs) {
+        let lastCall = 0;
+        let timer = null;
+        return (...args) => {
+            const now = Date.now();
+            const remaining = waitMs - (now - lastCall);
+            if (remaining <= 0) {
+                lastCall = now;
+                fn(...args);
+                return;
+            }
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                lastCall = Date.now();
+                fn(...args);
+            }, remaining);
+        };
+    }
+
+    function ensureUserMarker() {
+        if (!map) return null;
+        if (!userMarker) {
+            userMarker = L.marker([0, 0], { icon: createUserIcon(), zIndexOffset: 1000 }).addTo(map);
+        }
+        return userMarker;
+    }
+
+    function setUserMarker(lat, lng, zoomLevel, options = {}) {
         if (!map) return;
-        if (userMarker) map.removeLayer(userMarker);
-        userMarker = L.marker([lat, lng], { icon: createUserIcon(), zIndexOffset: 1000 }).addTo(map);
+        const marker = ensureUserMarker();
+        marker.setLatLng([lat, lng]);
         const zoom = zoomLevel ?? (map.getZoom() || DEFAULT_ZOOM);
-        map.setView([lat, lng], zoom, { animate: true });
-        refreshMapSize();
+        const animate = options.animate !== false;
+        map.setView([lat, lng], zoom, { animate });
+        if (animate) refreshMapSize();
     }
 
     function clearGeoWatch() {
@@ -278,37 +321,70 @@
         }
     }
 
-    function getAccuratePosition(onProgress) {
+    function tryGetCurrentPosition(options) {
         return new Promise((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, options);
+        });
+    }
+
+    async function getAccuratePosition(onProgress) {
+        clearGeoWatch();
+
+        let best = null;
+        const startedAt = Date.now();
+        let settled = false;
+        let maxTimer = null;
+
+        const finish = (position) => {
+            if (settled) return position;
+            settled = true;
             clearGeoWatch();
+            if (maxTimer) clearTimeout(maxTimer);
+            return position;
+        };
 
-            let best = null;
-            const startedAt = Date.now();
-            let settled = false;
+        const considerPosition = (position) => {
+            const accuracy = position.coords.accuracy;
+            if (!best || accuracy < best.coords.accuracy) {
+                best = position;
+            }
+            onProgress?.(position, best);
 
-            const finish = (position) => {
-                if (settled) return;
-                settled = true;
-                clearGeoWatch();
-                clearTimeout(maxTimer);
-                resolve(position);
-            };
+            const elapsed = Date.now() - startedAt;
+            const bestAccuracy = best.coords.accuracy;
+            if (bestAccuracy <= GEO_TARGET_ACCURACY_M && elapsed >= GEO_MIN_WAIT_MS) {
+                return finish(best);
+            }
+            if (bestAccuracy <= GEO_GOOD_ENOUGH_ACCURACY_M && elapsed >= GEO_GOOD_ENOUGH_WAIT_MS) {
+                return finish(best);
+            }
+            return null;
+        };
 
+        try {
+            const initial = await tryGetCurrentPosition(GEO_FAST_OPTIONS);
+            const done = considerPosition(initial);
+            if (done) return done;
+        } catch {
+            // Fall through to high-accuracy watch.
+        }
+
+        return new Promise((resolve, reject) => {
             const fail = (error) => {
                 if (settled) return;
                 if (best && Date.now() - startedAt >= GEO_MIN_WAIT_MS) {
-                    finish(best);
+                    resolve(finish(best));
                     return;
                 }
                 settled = true;
                 clearGeoWatch();
-                clearTimeout(maxTimer);
+                if (maxTimer) clearTimeout(maxTimer);
                 reject(error);
             };
 
-            const maxTimer = setTimeout(() => {
+            maxTimer = setTimeout(() => {
                 if (best) {
-                    finish(best);
+                    resolve(finish(best));
                     return;
                 }
                 fail(new Error("Location timed out"));
@@ -316,20 +392,11 @@
 
             geoWatchId = navigator.geolocation.watchPosition(
                 (position) => {
-                    const accuracy = position.coords.accuracy;
-                    if (!best || accuracy < best.coords.accuracy) {
-                        best = position;
-                    }
-
-                    onProgress?.(position, best);
-
-                    const elapsed = Date.now() - startedAt;
-                    if (accuracy <= GEO_TARGET_ACCURACY_M && elapsed >= GEO_MIN_WAIT_MS) {
-                        finish(best);
-                    }
+                    const done = considerPosition(position);
+                    if (done) resolve(done);
                 },
                 fail,
-                GEO_OPTIONS
+                GEO_REFINE_OPTIONS
             );
         });
     }
@@ -630,6 +697,8 @@
         }
 
         if (!name) {
+            els.locationLabel.textContent = "Looking up address…";
+            els.selectedLocation.classList.remove("hidden");
             const details = await reverseGeocodeDetails(lat, lng);
             name = details.displayName;
             userPostalCode = details.postalCode;
@@ -646,6 +715,11 @@
         loadReports();
     }
 
+    const updateGeoProgress = throttle((latitude, longitude, accuracy) => {
+        setUserMarker(latitude, longitude, zoomForGeoAccuracy(accuracy), { animate: false });
+        updateUserAccuracyCircle(latitude, longitude, accuracy);
+    }, 250);
+
     els.geolocate.addEventListener("click", async () => {
         if (!navigator.geolocation) {
             showMessage("Geolocation is not supported by your browser.", "error");
@@ -657,17 +731,22 @@
         els.geolocate.disabled = true;
 
         try {
-            const position = await getAccuratePosition((current, best) => {
+            const position = await getAccuratePosition((current) => {
                 const { latitude, longitude, accuracy } = current.coords;
                 els.geolocate.textContent = accuracy > GEO_TARGET_ACCURACY_M
-                    ? "Refining location…"
+                    ? "Refining…"
                     : "Locating…";
-                setUserMarker(latitude, longitude, zoomForGeoAccuracy(accuracy));
-                updateUserAccuracyCircle(latitude, longitude, accuracy);
+                updateGeoProgress(latitude, longitude, accuracy);
             });
 
             const { latitude, longitude, accuracy } = position.coords;
-            await setLocation(latitude, longitude, null, {
+            els.geolocate.textContent = "Close To Me";
+            els.geolocate.disabled = false;
+
+            setUserMarker(latitude, longitude, zoomForGeoAccuracy(accuracy));
+            updateUserAccuracyCircle(latitude, longitude, accuracy);
+
+            void setLocation(latitude, longitude, null, {
                 zoom: zoomForGeoAccuracy(accuracy),
                 showAccuracyRing: accuracy > 12,
                 accuracyMeters: accuracy,
@@ -682,8 +761,7 @@
         } catch {
             showMessage("Could not get your location. Try searching instead.", "error");
             clearUserAccuracyCircle();
-        } finally {
-            els.geolocate.textContent = "Close to my current location";
+            els.geolocate.textContent = "Close To Me";
             els.geolocate.disabled = false;
         }
     });
