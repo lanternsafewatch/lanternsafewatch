@@ -43,8 +43,17 @@
     };
 
     const HOTSPOT_GRID_DEG = 0.009;
+    const GEO_TARGET_ACCURACY_M = 18;
+    const GEO_MIN_WAIT_MS = 2500;
+    const GEO_MAX_WAIT_MS = 28000;
+    const GEO_OPTIONS = {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: GEO_MAX_WAIT_MS,
+    };
 
-    let map, userMarker, reportMarkersLayer, hotspotLayer;
+    let map, userMarker, userAccuracyCircle, reportMarkersLayer, hotspotLayer;
+    let geoWatchId = null;
     let reportMarkersById = {};
     let mapAnalyticsMode = false;
     let userLat = null;
@@ -231,13 +240,105 @@
         });
     }
 
-    function setUserMarker(lat, lng) {
+    function clearUserAccuracyCircle() {
+        if (userAccuracyCircle && map) {
+            map.removeLayer(userAccuracyCircle);
+            userAccuracyCircle = null;
+        }
+    }
+
+    function updateUserAccuracyCircle(lat, lng, accuracyMeters) {
+        if (!map || !Number.isFinite(accuracyMeters)) return;
+        clearUserAccuracyCircle();
+        if (accuracyMeters <= 12) return;
+
+        userAccuracyCircle = L.circle([lat, lng], {
+            radius: accuracyMeters,
+            color: "#f5c842",
+            weight: 1,
+            fillColor: "#f5c842",
+            fillOpacity: 0.12,
+            interactive: false,
+        }).addTo(map);
+    }
+
+    function setUserMarker(lat, lng, zoomLevel) {
         if (!map) return;
         if (userMarker) map.removeLayer(userMarker);
         userMarker = L.marker([lat, lng], { icon: createUserIcon(), zIndexOffset: 1000 }).addTo(map);
-        const zoom = map.getZoom() || DEFAULT_ZOOM;
+        const zoom = zoomLevel ?? (map.getZoom() || DEFAULT_ZOOM);
         map.setView([lat, lng], zoom, { animate: true });
         refreshMapSize();
+    }
+
+    function clearGeoWatch() {
+        if (geoWatchId !== null) {
+            navigator.geolocation.clearWatch(geoWatchId);
+            geoWatchId = null;
+        }
+    }
+
+    function getAccuratePosition(onProgress) {
+        return new Promise((resolve, reject) => {
+            clearGeoWatch();
+
+            let best = null;
+            const startedAt = Date.now();
+            let settled = false;
+
+            const finish = (position) => {
+                if (settled) return;
+                settled = true;
+                clearGeoWatch();
+                clearTimeout(maxTimer);
+                resolve(position);
+            };
+
+            const fail = (error) => {
+                if (settled) return;
+                if (best && Date.now() - startedAt >= GEO_MIN_WAIT_MS) {
+                    finish(best);
+                    return;
+                }
+                settled = true;
+                clearGeoWatch();
+                clearTimeout(maxTimer);
+                reject(error);
+            };
+
+            const maxTimer = setTimeout(() => {
+                if (best) {
+                    finish(best);
+                    return;
+                }
+                fail(new Error("Location timed out"));
+            }, GEO_MAX_WAIT_MS);
+
+            geoWatchId = navigator.geolocation.watchPosition(
+                (position) => {
+                    const accuracy = position.coords.accuracy;
+                    if (!best || accuracy < best.coords.accuracy) {
+                        best = position;
+                    }
+
+                    onProgress?.(position, best);
+
+                    const elapsed = Date.now() - startedAt;
+                    if (accuracy <= GEO_TARGET_ACCURACY_M && elapsed >= GEO_MIN_WAIT_MS) {
+                        finish(best);
+                    }
+                },
+                fail,
+                GEO_OPTIONS
+            );
+        });
+    }
+
+    function zoomForGeoAccuracy(accuracyMeters) {
+        if (!Number.isFinite(accuracyMeters)) return 17;
+        if (accuracyMeters <= 12) return 18;
+        if (accuracyMeters <= 25) return 17;
+        return 16;
     }
 
     function formatRadiusKm(km) {
@@ -517,10 +618,16 @@
         };
     }
 
-    async function setLocation(lat, lng, name) {
+    async function setLocation(lat, lng, name, options = {}) {
         userLat = lat;
         userLng = lng;
-        setUserMarker(lat, lng);
+        setUserMarker(lat, lng, options.zoom);
+
+        if (options.showAccuracyRing) {
+            updateUserAccuracyCircle(lat, lng, options.accuracyMeters);
+        } else if (!options.keepAccuracyRing) {
+            clearUserAccuracyCircle();
+        }
 
         if (!name) {
             const details = await reverseGeocodeDetails(lat, lng);
@@ -539,27 +646,46 @@
         loadReports();
     }
 
-    els.geolocate.addEventListener("click", () => {
+    els.geolocate.addEventListener("click", async () => {
         if (!navigator.geolocation) {
             showMessage("Geolocation is not supported by your browser.", "error");
             return;
         }
+
+        clearGeoWatch();
         els.geolocate.textContent = "Locating…";
         els.geolocate.disabled = true;
 
-        navigator.geolocation.getCurrentPosition(
-            async (pos) => {
-                await setLocation(pos.coords.latitude, pos.coords.longitude, null);
-                els.geolocate.textContent = "Use My Current Location";
-                els.geolocate.disabled = false;
-            },
-            () => {
-                showMessage("Could not get your location. Try searching instead.", "error");
-                els.geolocate.textContent = "Use My Current Location";
-                els.geolocate.disabled = false;
-            },
-            { enableHighAccuracy: true, timeout: 10000 }
-        );
+        try {
+            const position = await getAccuratePosition((current, best) => {
+                const { latitude, longitude, accuracy } = current.coords;
+                els.geolocate.textContent = accuracy > GEO_TARGET_ACCURACY_M
+                    ? "Refining location…"
+                    : "Locating…";
+                setUserMarker(latitude, longitude, zoomForGeoAccuracy(accuracy));
+                updateUserAccuracyCircle(latitude, longitude, accuracy);
+            });
+
+            const { latitude, longitude, accuracy } = position.coords;
+            await setLocation(latitude, longitude, null, {
+                zoom: zoomForGeoAccuracy(accuracy),
+                showAccuracyRing: accuracy > 12,
+                accuracyMeters: accuracy,
+            });
+
+            if (accuracy > 25) {
+                showMessage(
+                    `Location found (about ±${Math.round(accuracy)} m). Tap the map to fine-tune if it looks off.`,
+                    "success"
+                );
+            }
+        } catch {
+            showMessage("Could not get your location. Try searching instead.", "error");
+            clearUserAccuracyCircle();
+        } finally {
+            els.geolocate.textContent = "Use My Current Location";
+            els.geolocate.disabled = false;
+        }
     });
 
     els.search.addEventListener("click", async () => {
