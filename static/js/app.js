@@ -12,6 +12,7 @@
     };
 
     const LANTERN_INSTAGRAM_URL = "https://www.instagram.com/lantern";
+    const LANTERN_FACEBOOK_URL = "https://www.facebook.com/profile.php?id=61591387514995";
 
     const CRIME_LEGEND_ORDER = ["Theft", "Trespassing", "Vehicle break-in", "Stolen package", "Vandalism", "Other"];
 
@@ -975,6 +976,7 @@
             "Via Lantern — Lighting up your streets",
             url,
             LANTERN_INSTAGRAM_URL,
+            LANTERN_FACEBOOK_URL,
         ].join("\n");
 
         return {
@@ -1002,6 +1004,7 @@
             url,
             "",
             `Follow Lantern on Instagram: ${LANTERN_INSTAGRAM_URL}`,
+            `Follow Lantern on Facebook: ${LANTERN_FACEBOOK_URL}`,
             "",
             "#Lantern #CommunitySafety #NeighborhoodWatch",
         ].join("\n");
