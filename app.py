@@ -1,11 +1,12 @@
 import json
+import logging
 import os
 import re
 import smtplib
 import sqlite3
 import ssl
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from urllib import parse as urlparse
@@ -17,6 +18,11 @@ from flask import Flask, jsonify, make_response, render_template, request, sessi
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("LANTERN_SECRET_KEY") or os.urandom(32).hex()
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 ADMIN_USERNAME = os.environ.get("LANTERN_ADMIN_USERNAME", "admin").strip()
 ADMIN_PASSWORD = os.environ.get("LANTERN_ADMIN_PASSWORD", "Metallica@$69").strip()
 REPORT_STATUSES = {"active", "hidden"}
@@ -330,6 +336,30 @@ def _public_report_filter():
     return "(status IS NULL OR status = 'active')"
 
 
+def _is_recent_report(report, hours=48):
+    created_at = report.get("created_at")
+    if not created_at:
+        return False
+    try:
+        created = datetime.fromisoformat(str(created_at))
+    except ValueError:
+        return False
+    return datetime.utcnow() - created <= timedelta(hours=hours)
+
+
+def _geocode_location_name(location_name):
+    query = str(location_name or "").strip()
+    if not query:
+        return None
+    try:
+        results = _nominatim_search({"q": query, "format": "json", "limit": 1})
+        if results:
+            return float(results[0]["lat"]), float(results[0]["lon"])
+    except Exception as exc:
+        app.logger.warning("Geocode lookup failed for %r: %s", query, exc)
+    return None
+
+
 def _row_to_report(row):
     report = dict(row)
     if not report.get("status"):
@@ -378,7 +408,7 @@ def index():
 def list_reports():
     lat = request.args.get("lat", type=float)
     lng = request.args.get("lng", type=float)
-    radius_km = request.args.get("radius", default=10, type=float)
+    radius_km = request.args.get("radius", default=15, type=float)
     postal_raw = str(request.args.get("postal_code", "")).strip()
 
     with get_db() as conn:
@@ -386,37 +416,43 @@ def list_reports():
             f"""
             SELECT * FROM reports
             WHERE {_public_report_filter()}
-            ORDER BY incident_date DESC, incident_time DESC
+            ORDER BY created_at DESC, incident_date DESC, incident_time DESC
             """
         ).fetchall()
 
     reports = [_row_to_report(row) for row in rows]
+
+    def within_radius(report, center_lat, center_lng, radius):
+        report_lat = report.get("latitude")
+        report_lng = report.get("longitude")
+        if report_lat is None or report_lng is None:
+            return False
+        return _haversine_km(center_lat, center_lng, report_lat, report_lng) <= radius
+
+    def keep_for_location_filter(report, center_lat, center_lng, radius):
+        return _is_recent_report(report) or within_radius(report, center_lat, center_lng, radius)
 
     if postal_raw:
         normalized_postal = _normalize_postal_code(postal_raw)
         coords = _geocode_postal_code(postal_raw) if normalized_postal else None
         if coords:
             lat, lng = coords
-            radius_km = request.args.get("radius", default=15, type=float)
             reports = [
                 r for r in reports
-                if r["latitude"] is not None
-                and r["longitude"] is not None
-                and _haversine_km(lat, lng, r["latitude"], r["longitude"]) <= radius_km
+                if keep_for_location_filter(r, lat, lng, radius_km)
             ]
         elif normalized_postal:
             reports = [
                 r for r in reports
                 if _normalize_postal_code(r.get("postal_code") or "") == normalized_postal
+                or _is_recent_report(r)
             ]
         else:
             reports = []
     elif lat is not None and lng is not None:
         reports = [
             r for r in reports
-            if r["latitude"] is not None
-            and r["longitude"] is not None
-            and _haversine_km(lat, lng, r["latitude"], r["longitude"]) <= radius_km
+            if keep_for_location_filter(r, lat, lng, radius_km)
         ]
 
     return jsonify(reports)
@@ -429,7 +465,13 @@ def create_report():
     required = ["location_name", "crime_type", "description", "incident_date", "incident_time"]
     missing = [f for f in required if not str(data.get(f, "")).strip()]
     if missing:
+        app.logger.warning("Report submission rejected, missing fields: %s", ", ".join(missing))
         return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
+
+    crime_type = str(data["crime_type"]).strip()
+    if crime_type not in CRIME_TYPES:
+        app.logger.warning("Report submission rejected, invalid crime type: %s", crime_type)
+        return jsonify({"error": f"Invalid incident type: {crime_type}"}), 400
 
     has_photo_reference = _parse_bool(data.get("has_photo_reference"))
     has_video_reference = _parse_bool(data.get("has_video_reference"))
@@ -443,6 +485,17 @@ def create_report():
         lat, lng = None, None
 
     location_name = str(data["location_name"]).strip()
+    if lat is None or lng is None:
+        geocoded = _geocode_location_name(location_name)
+        if geocoded:
+            lat, lng = geocoded
+            app.logger.info("Geocoded report location %r to %s, %s", location_name, lat, lng)
+        else:
+            app.logger.warning("Report submission rejected, no coordinates for %r", location_name)
+            return jsonify({
+                "error": "Could not determine map coordinates for this location. Set your location or try a more specific address.",
+            }), 400
+
     submitted_postal = str(data.get("postal_code", "")).strip()
     postal_code = (
         _normalize_postal_code(submitted_postal)
@@ -450,35 +503,62 @@ def create_report():
         else _resolve_postal_code(lat, lng, location_name)
     )
 
-    with get_db() as conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO reports
-                (location_name, latitude, longitude, crime_type, description,
-                 incident_date, incident_time, created_at, postal_code,
-                 has_photo_reference, has_video_reference)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                location_name,
-                lat,
-                lng,
-                str(data["crime_type"]).strip(),
-                str(data["description"]).strip(),
-                str(data["incident_date"]).strip(),
-                str(data["incident_time"]).strip(),
-                datetime.utcnow().isoformat(),
-                postal_code,
-                int(has_photo_reference),
-                int(has_video_reference),
-            ),
-        )
-        report_id = cursor.lastrowid
-        conn.commit()
-        row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
-        report = _row_to_report(row)
+    created_at = datetime.utcnow().isoformat()
 
-    _notify_area_subscribers(report)
+    try:
+        with get_db() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO reports
+                    (location_name, latitude, longitude, crime_type, description,
+                     incident_date, incident_time, created_at, postal_code, status,
+                     has_photo_reference, has_video_reference)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    location_name,
+                    lat,
+                    lng,
+                    crime_type,
+                    str(data["description"]).strip(),
+                    str(data["incident_date"]).strip(),
+                    str(data["incident_time"]).strip(),
+                    created_at,
+                    postal_code,
+                    "active",
+                    int(has_photo_reference),
+                    int(has_video_reference),
+                ),
+            )
+            report_id = cursor.lastrowid
+            conn.commit()
+            row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+            if not row:
+                raise RuntimeError(f"Inserted report {report_id} could not be read back")
+            report = _row_to_report(row)
+
+        app.logger.info(
+            "Created report id=%s status=%s location=%r lat=%s lng=%s",
+            report["id"],
+            report.get("status"),
+            location_name,
+            lat,
+            lng,
+        )
+    except Exception as exc:
+        app.logger.exception("Failed to create report for %r: %s", location_name, exc)
+        return jsonify({"error": "Failed to save report. Please try again."}), 500
+
+    try:
+        _notify_area_subscribers(report)
+    except Exception as exc:
+        app.logger.error(
+            "Subscriber notification failed for report %s: %s",
+            report["id"],
+            exc,
+            exc_info=True,
+        )
+
     return jsonify(report), 201
 
 

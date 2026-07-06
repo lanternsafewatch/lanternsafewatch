@@ -1219,6 +1219,12 @@
             }
 
             showMessage("Report submitted. Thank you for helping your community.", "success");
+            loadedReports = [
+                data,
+                ...loadedReports.filter((r) => r.id !== data.id),
+            ];
+            renderReports(loadedReports);
+            applyMapView(loadedReports);
             els.form.reset();
             loadReports();
         } catch {
